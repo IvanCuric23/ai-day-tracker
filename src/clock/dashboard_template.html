@@ -8,20 +8,43 @@
 // Colour theme: Auto (no attribute: the CSS follows the system), Light or Dark. Set before first paint.
 const THEMES = ["auto", "light", "dark"];
 const themeApply = t => { const d = document.documentElement.dataset; if (t === "light" || t === "dark") d.theme = t; else delete d.theme; };
-const themeStored = () => { try { const t = localStorage.getItem("theme"); return THEMES.includes(t) ? t : "auto"; } catch (e) { return "auto"; } };
-themeApply(themeStored());
+// Project colours: on the light theme each is darkened only as far as it needs to hold 3:1 against the light card.
+const LIGHT_CARD = "#ffffff";                                                   // the light theme's --card (a test keeps them equal)
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const lumOf = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+                     return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ratioOn = (c, bg) => { const [hi, lo] = [lumOf(c), lumOf(bg)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+const shadeAlpha = hex => {                                                     // black to lay over the colour: 0 when it already holds 3:1
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return 0;
+  const c = rgbOf(hex), card = rgbOf(LIGHT_CARD);
+  if (ratioOn(c, card) >= 3) return 0;
+  for (let i = 1; i <= 100; i++) if (ratioOn(c.map(v => v * (1 - i / 100)), card) >= 3.05) return i / 100;   // .05 spare for 8-bit rounding
+  return 1;
+};
+let themeCur = (() => { try { const t = localStorage.getItem("theme"); return THEMES.includes(t) ? t : "auto"; } catch (e) { return "auto"; } })();
+themeApply(themeCur);                                                           // the current choice lives here: storage may be blocked
 </script>
 <style>
   :root {
-    color-scheme: light dark;
-    --bg: light-dark(#e3e0d8, #0e0e0d); --card: light-dark(#ffffff, #1c1c1a); --ink: light-dark(#1a1a18, #efeee9);
-    --muted: light-dark(#55544e, #bcbbb5); --line: light-dark(#6f6d67, #9a9993);
-    --work: light-dark(#bcd2f2, #274063); --weekend: light-dark(#eae4d4, #2c2721); --empty: light-dark(#f9f8f4, #181817);
-    --accent: light-dark(#1850b0, #8fb6ff); --sel: light-dark(#0b2a73, #ffffff);
-    --shade: light-dark(rgb(0 0 0 / .35), rgb(0 0 0 / 0));
+    color-scheme: light;
+    --bg: #e3e0d8; --card: #ffffff; --ink: #1a1a18; --muted: #55544e; --line: #6f6d67;
+    --work: #bcd2f2; --weekend: #eae4d4; --empty: #f9f8f4; --accent: #1850b0; --sel: #0b2a73;
+    --shade: 1;
   }
-  :root[data-theme="light"] { color-scheme: light; }
-  :root[data-theme="dark"] { color-scheme: dark; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0e0e0d; --card: #1c1c1a; --ink: #efeee9; --muted: #bcbbb5; --line: #9a9993;
+      --work: #274063; --weekend: #2c2721; --empty: #181817; --accent: #8fb6ff; --sel: #ffffff;
+      --shade: 0;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0e0e0d; --card: #1c1c1a; --ink: #efeee9; --muted: #bcbbb5; --line: #9a9993;
+    --work: #274063; --weekend: #2c2721; --empty: #181817; --accent: #8fb6ff; --sel: #ffffff;
+    --shade: 0;
+  }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
   .wrap { display: grid; grid-template-columns: minmax(520px, 640px) 1fr; gap: 16px; padding: 16px; height: 100vh; }
@@ -37,7 +60,7 @@ themeApply(themeStored());
   .cell { border-radius: 8px; padding: 6px 8px 8px; min-height: 86px; background: var(--empty); cursor: default;
           display: flex; flex-direction: column; border: 1px solid var(--line); position: relative; }
   .cell.out { background: transparent; border-style: dashed; }
-  .cell.out > * { opacity: .55; }
+  .cell.out:not(.has) > * { opacity: .9; }
   .cell.has { background: var(--work); cursor: pointer; }
   .cell.we { background: var(--weekend); }
   .cell.today { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent) inset; }
@@ -149,8 +172,12 @@ document.getElementById("updbtn").addEventListener("click", async e => {
 const S = /*SUMMARY*/null;
 const C = /*COLORS*/null;
 const COLORS = ["#2f6fdb", "#e07b39", "#2a9d6f", "#c2477a", "#8a63d2", "#c9a227", "#3aa6b9", "#d1495b", "#6c8e3c", "#7f7f7f"];
-// a background layer: the project colour under the theme's --shade (darkened on the light theme so it holds 3:1 against the card)
-const colorOf = n => `linear-gradient(var(--shade),var(--shade)),${(C && C[n]) || COLORS[[...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length]}`;
+// a background layer: the project colour under the theme's shade (see shadeAlpha)
+const colorOf = n => {
+  const hex = (C && C[n]) || COLORS[[...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+  const black = `rgb(0 0 0 / calc(var(--shade) * ${shadeAlpha(hex)}))`;     // --shade: 1 on the light theme, 0 on the dark one
+  return `linear-gradient(${black},${black}),${hex}`;
+};
 const WD = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const hm = h => { const m = Math.round(h * 60); return m < 60 ? m + "m" : Math.floor(m / 60) + "h " + (m % 60 ? (m % 60) + "m" : ""); };
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -207,7 +234,7 @@ function render() {
     `<button class="lp ${only === p ? "on" : only ? "off" : ""}" data-p="${esc(p)}"><i style="background:${colorOf(p)}"></i>${esc(p)} <b>${hm(v)}</b></button>`).join("")}</div>`;
   document.getElementById("cal").innerHTML = h;
   setThemeButton();
-  document.getElementById("theme").onclick = () => setTheme(THEMES[(THEMES.indexOf(themeStored()) + 1) % THEMES.length]);
+  document.getElementById("theme").onclick = () => setTheme(THEMES[(THEMES.indexOf(themeCur) + 1) % THEMES.length]);
   document.getElementById("prev").onclick = () => { month.setMonth(month.getMonth() - 1); render(); if (projOpen) showProject(); };
   document.getElementById("next").onclick = () => { month.setMonth(month.getMonth() + 1); render(); if (projOpen) showProject(); };
   document.getElementById("now").onclick = () => { month = new Date(); month.setDate(1); const was = projOpen; pick(iso(new Date())); if (was) showProject(); };
@@ -232,14 +259,15 @@ function render() {
 const THEME_LABEL = { auto: "◐ Auto", light: "☀ Light", dark: "☾ Dark" };
 const tellDay = t => { const w = document.getElementById("day").contentWindow; if (w) w.postMessage({ theme: t }, "*"); };
 function setThemeButton() {
-  const b = document.getElementById("theme"), t = themeStored();
+  const b = document.getElementById("theme"), t = themeCur;
   b.textContent = THEME_LABEL[t]; b.title = `Colour theme: ${t === "auto" ? "Auto (follows your system)" : t}. Click to switch.`;
 }
 function setTheme(t) {
+  themeCur = t;
   try { if (t === "auto") localStorage.removeItem("theme"); else localStorage.setItem("theme", t); } catch (e) {}
   themeApply(t); setThemeButton(); tellDay(t);
 }
-document.getElementById("day").addEventListener("load", () => tellDay(themeStored()));
+document.getElementById("day").addEventListener("load", () => tellDay(themeCur));
 let lastQ = "";
 let projOpen = false;                             // the project table is the panel now on screen
 function panel(html) {
@@ -342,7 +370,7 @@ function pick(k) {
   const s = S[k], url = `days/my-day-${k}.html`;
   document.getElementById("title").textContent = dayTitle(k);
   document.getElementById("open").href = url;
-  document.getElementById("day").src = s ? url : "about:blank";
+  document.getElementById("day").src = s ? `${url}#theme=${themeCur}` : "about:blank";       // the day page reads it before its first paint
 }
 pick(sel);
 if (location.protocol.startsWith("http"))                 // reports written after the 17:00 build still show on F5

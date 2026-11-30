@@ -8,21 +8,47 @@
 // Colour theme: Auto (no attribute: the CSS follows the system), Light or Dark. Set before first paint.
 const THEMES = ["auto", "light", "dark"];
 const themeApply = t => { const d = document.documentElement.dataset; if (t === "light" || t === "dark") d.theme = t; else delete d.theme; };
-try { themeApply(localStorage.getItem("theme")); } catch (e) {}
+// Project colours: on the light theme each is darkened only as far as it needs to hold 3:1 against the light card.
+const LIGHT_CARD = "#ffffff";                                                   // the light theme's --card (a test keeps them equal)
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const lumOf = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+                     return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ratioOn = (c, bg) => { const [hi, lo] = [lumOf(c), lumOf(bg)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+const shadeAlpha = hex => {                                                     // black to lay over the colour: 0 when it already holds 3:1
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return 0;
+  const c = rgbOf(hex), card = rgbOf(LIGHT_CARD);
+  if (ratioOn(c, card) >= 3) return 0;
+  for (let i = 1; i <= 100; i++) if (ratioOn(c.map(v => v * (1 - i / 100)), card) >= 3.05) return i / 100;   // .05 spare for 8-bit rounding
+  return 1;
+};
+let stored = null;
+try { stored = localStorage.getItem("theme"); } catch (e) {}
+const hashed = (location.hash.match(/theme=(\w+)/) || [])[1];                // the calendar passes its choice in the address: no flash
+themeApply(THEMES.includes(hashed) ? hashed : stored);
 // the calendar page (parent) sends its choice on every change and after each load of this page
 addEventListener("message", e => { if (e.source === parent && e.source !== window && e.data && THEMES.includes(e.data.theme)) themeApply(e.data.theme); });
 </script>
 <style>
   :root {
-    color-scheme: light dark;
-    --bg: light-dark(#e3e0d8, #0e0e0d); --card: light-dark(#ffffff, #1c1c1a); --ink: light-dark(#1a1a18, #efeee9);
-    --muted: light-dark(#55544e, #bcbbb5); --line: light-dark(#6f6d67, #9a9993);
-    --night: light-dark(#d6d3ca, #090908); --chip: light-dark(#ece9e1, #2e2e2b);
-    --accent: light-dark(#1850b0, #8fb6ff); --bad: light-dark(#b3243a, #ff8a96);
-    --shade: light-dark(rgb(0 0 0 / .35), rgb(0 0 0 / 0));
+    color-scheme: light;
+    --bg: #e3e0d8; --card: #ffffff; --ink: #1a1a18; --muted: #55544e; --line: #6f6d67;
+    --night: #d6d3ca; --chip: #ece9e1; --accent: #1850b0; --bad: #b3243a;
+    --shade: 1;
   }
-  :root[data-theme="light"] { color-scheme: light; }
-  :root[data-theme="dark"] { color-scheme: dark; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0e0e0d; --card: #1c1c1a; --ink: #efeee9; --muted: #bcbbb5; --line: #9a9993;
+      --night: #090908; --chip: #2e2e2b; --accent: #8fb6ff; --bad: #ff8a96;
+      --shade: 0;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0e0e0d; --card: #1c1c1a; --ink: #efeee9; --muted: #bcbbb5; --line: #9a9993;
+    --night: #090908; --chip: #2e2e2b; --accent: #8fb6ff; --bad: #ff8a96;
+    --shade: 0;
+  }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 15px/1.45 "Segoe UI", system-ui, sans-serif; }
@@ -104,8 +130,12 @@ addEventListener("message", e => { if (e.source === parent && e.source !== windo
 <script>
 const D = /*DATA*/null;
 const COLORS = ["#2f6fdb", "#e07b39", "#2a9d6f", "#c2477a", "#8a63d2", "#c9a227", "#3aa6b9", "#d1495b", "#6c8e3c", "#7f7f7f"];
-// a background layer: the project colour under the theme's --shade (darkened on the light theme so it holds 3:1 against the card)
-const colorOf = n => `linear-gradient(var(--shade),var(--shade)),${(D.colors && D.colors[n]) || COLORS[[...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length]}`;
+// a background layer: the project colour under the theme's shade (see shadeAlpha)
+const colorOf = n => {
+  const hex = (D.colors && D.colors[n]) || COLORS[[...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+  const black = `rgb(0 0 0 / calc(var(--shade) * ${shadeAlpha(hex)}))`;     // --shade: 1 on the light theme, 0 on the dark one
+  return `linear-gradient(${black},${black}),${hex}`;
+};
 let mode = "day";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const hm = h => { const m = Math.round(h * 60); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60 || m < 60 ? (m % 60) + "m" : "").trim(); };
