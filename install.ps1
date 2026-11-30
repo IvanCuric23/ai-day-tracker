@@ -81,7 +81,9 @@ $VersionFile = Join-Path $Clock 'VERSION'
 $OldVersion = if (Test-Path $VersionFile) { ([string](Get-Content $VersionFile -Raw)).Trim() } else { '' }
 $RepoVersionFile = Join-Path $Repo 'VERSION'
 $Version = if (Test-Path $RepoVersionFile) { ([string](Get-Content $RepoVersionFile -Raw)).Trim() } else { '' }
-Copy-Item (Join-Path $Repo 'src\clock\*') $Clock -Recurse -Force -Exclude '__pycache__'
+# program files only: src\clock also holds local, git-ignored data (days\, index.html, clock.log) when the dashboard
+# was built in the repo, and a wildcard copy would overwrite the user's own summary.json and colors.json with it
+Copy-Item (Join-Path $Repo 'src\clock\*') $Clock -Force -Include '*.py', '*_template.html'
 Copy-Item (Join-Path $Repo 'src\hooks\clock.py') $Hooks -Force
 if ($Version) { [IO.File]::WriteAllText($VersionFile, $Version, [Text.UTF8Encoding]::new($false)) }
 $TicketsFile = Join-Path $Hooks 'tickets.json'
