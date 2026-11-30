@@ -46,6 +46,7 @@
   .lp b { font-variant-numeric: tabular-nums; }
   .lp.on { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
   .lp.off { opacity: .45; }
+  .sub button.on { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
   .cell.dim { opacity: .35; }
   .only { display: flex; gap: 6px; align-items: center; }
   .only i, .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
@@ -194,15 +195,15 @@ function render() {
   h += `</div><div class="legend"><span class="lhint">This month per project — click one to see only its days:</span>${Object.entries(projTotal).sort((a, b) => b[1] - a[1]).map(([p, v]) =>
     `<button class="lp ${only === p ? "on" : only ? "off" : ""}" data-p="${esc(p)}"><i style="background:${colorOf(p)}"></i>${esc(p)} <b>${hm(v)}</b></button>`).join("")}</div>`;
   document.getElementById("cal").innerHTML = h;
-  document.getElementById("prev").onclick = () => { month.setMonth(month.getMonth() - 1); render(); };
-  document.getElementById("next").onclick = () => { month.setMonth(month.getMonth() + 1); render(); };
-  document.getElementById("now").onclick = () => { month = new Date(); month.setDate(1); pick(iso(new Date())); };
-  document.getElementById("dayOnly").onchange = e => { mode = e.target.checked ? "day" : "all"; render(); };
+  document.getElementById("prev").onclick = () => { month.setMonth(month.getMonth() - 1); render(); if (projOpen) showProject(); };
+  document.getElementById("next").onclick = () => { month.setMonth(month.getMonth() + 1); render(); if (projOpen) showProject(); };
+  document.getElementById("now").onclick = () => { month = new Date(); month.setDate(1); const was = projOpen; pick(iso(new Date())); if (was) showProject(); };
+  document.getElementById("dayOnly").onchange = e => { mode = e.target.checked ? "day" : "all"; render(); if (projOpen) showProject(); };
   document.querySelectorAll(".wk[data-mon]").forEach(w => w.onclick = () => showWeek(w.dataset.mon));
   const sf = document.getElementById("sform");
   if (sf) sf.onsubmit = e => { e.preventDefault(); runSearch(document.getElementById("q").value); };
-  document.querySelectorAll(".lp").forEach(b => b.onclick = () => { only = only === b.dataset.p ? null : b.dataset.p; render(); });
-  const cl = document.getElementById("clear"); if (cl) cl.onclick = () => { only = null; render(); };
+  document.querySelectorAll(".lp").forEach(b => b.onclick = () => setOnly(only === b.dataset.p ? null : b.dataset.p));
+  const cl = document.getElementById("clear"); if (cl) cl.onclick = () => setOnly(null);
   const rb = document.getElementById("refresh");
   if (rb) rb.onclick = async () => {
     rb.disabled = true; rb.textContent = "Refreshing…";
@@ -215,32 +216,85 @@ function render() {
   document.querySelectorAll(".cell.has").forEach(c => c.onclick = () => pick(c.dataset.day));
 }
 let lastQ = "";
+let projOpen = false;                             // the project table is the panel now on screen
 function panel(html) {
+  projOpen = false;
   const p = document.getElementById("panel"), f = document.getElementById("day");
   p.hidden = !html; f.style.display = html ? "none" : ""; if (html) p.innerHTML = html;
   document.getElementById("open").style.display = html ? "none" : "";
 }
+const tkName = tk => tk ? (/^\d+$/.test(tk) ? "#" + tk : tk) : "no ticket";
+// shared ticket table: cols = [{label, attr}], list = [{label (html), h: hours per column, last?}], totals = per-column Total row (default: sum of the rows), grand = grand total, and a list item's t = its Total (defaults: sum of the visible columns); returns the table, its rows and grand total
+function ticketTable(first, cols, list, totals, grand) {
+  const rows = list.map(r => ({ ...r, t: r.t ?? r.h.reduce((a, b) => a + b, 0) })).filter(r => r.t > 0.01).sort((a, b) => !!a.last - !!b.last || b.t - a.t);
+  const col = totals || cols.map((_, i) => rows.reduce((a, r) => a + r.h[i], 0)), all = grand ?? col.reduce((a, b) => a + b, 0);
+  const cell = h => h > 0.01 ? hm(h) : "";
+  return { rows, all, html: `<div class="scroll"><table><tr><th>${first}</th>${cols.map(c => `<th ${c.attr} style="cursor:pointer">${esc(c.label)}</th>`).join("")}<th>Total</th></tr>
+    ${rows.map(r => `<tr><td>${r.label}</td>${r.h.map(h => `<td class="${h > 0.01 ? "" : "z"}">${cell(h)}</td>`).join("")}<td><b>${hm(r.t)}</b></td></tr>`).join("")}
+    <tr class="tot"><td>Total</td>${col.map(h => `<td>${cell(h)}</td>`).join("")}<td>${hm(all)}</td></tr></table></div>` };
+}
+const modeNote = () => mode === "day" ? "between 7:00 and 19:00" : "incl. night";
 // week view: one row per ticket (or project when there is no ticket), one column per day
 function showWeek(mon) {
   const days = [...Array(7)].map((_, i) => { const d = new Date(mon + "T12:00"); d.setDate(d.getDate() + i); return iso(d); });
   const rows = {};
   days.forEach((k, i) => (S[k]?.rows || []).forEach(([p, tk, hd, ha]) => {
     const key = (tk || "no ticket") + "|" + p;
-    (rows[key] = rows[key] || { tk, p, h: Array(7).fill(0) }).h[i] += mode === "day" ? hd : ha;
+    (rows[key] = rows[key] || { label: `<span class="tk">${esc(tkName(tk))}</span><br><span class="pj">${esc(p)}</span>`, h: Array(7).fill(0) }).h[i] += mode === "day" ? hd : ha;
   }));
-  const list = Object.values(rows).map(r => ({ ...r, t: r.h.reduce((a, b) => a + b, 0) })).filter(r => r.t > 0.01).sort((a, b) => b.t - a.t);
-  const col = days.map((_, i) => list.reduce((a, r) => a + r.h[i], 0)), all = col.reduce((a, b) => a + b, 0);
-  const cell = h => h > 0.01 ? hm(h) : "";
+  const t = ticketTable("Ticket / project", days.map((k, i) => ({ label: `${WD[i].slice(0, 3)} ${k.slice(8)}.`, attr: `data-day="${k}"` })), Object.values(rows));
   const d0 = new Date(mon + "T12:00");
   document.getElementById("title").textContent = `Week ${week(d0)} · hours per ticket`;
   panel(`<h2>Week ${week(d0)}</h2><div class="sub">${days[0].slice(8)}.${days[0].slice(5, 7)}. – ${days[6].slice(8)}.${days[6].slice(5, 7)}. ·
-    ${hm(all)} ${mode === "day" ? "between 7:00 and 19:00" : "incl. night"} · click a column header to open that day</div>
-    <div class="scroll"><table><tr><th>Ticket / project</th>${days.map((k, i) => `<th data-day="${k}" style="cursor:pointer">${WD[i].slice(0, 3)} ${k.slice(8)}.</th>`).join("")}<th>Total</th></tr>
-    ${list.map(r => `<tr><td><span class="tk">${esc(r.tk ? (/^\d+$/.test(r.tk) ? "#" + r.tk : r.tk) : "no ticket")}</span><br><span class="pj">${esc(r.p)}</span></td>
-      ${r.h.map(h => `<td class="${h > 0.01 ? "" : "z"}">${cell(h)}</td>`).join("")}<td><b>${hm(r.t)}</b></td></tr>`).join("")}
-    <tr class="tot"><td>Total</td>${col.map(h => `<td>${cell(h)}</td>`).join("")}<td>${hm(all)}</td></tr></table></div>
-    ${list.length ? "" : `<p class="sub">No AI work recorded this week.</p>`}`);
+    ${hm(t.all)} ${modeNote()} · click a column header to open that day</div>
+    ${t.html}
+    ${t.rows.length ? "" : `<p class="sub">No AI work recorded this week.</p>`}`);
   document.querySelectorAll("#panel th[data-day]").forEach(t => t.onclick = () => pick(t.dataset.day));
+}
+// project view: hours per ticket of one project for a month, per ISO week or per day. No DOM here.
+// The Total row comes from S[day].projects, as the legend chip does; S[day].rows are rounded per row and
+// drop rows under 0.02 h, so what they do not cover is shown as "other (not split by ticket)" (± under 1 min).
+function projectModel(project, y, m, md, view) {
+  const dk = Object.keys(S).sort().filter(k => { const d = new Date(k + "T12:00"); return d.getMonth() === m && d.getFullYear() === y; });
+  const rowsBy = dk.map(k => { const o = new Map(); (S[k].rows || []).forEach(r => {
+    if (r[0] === project) o.set(r[1] || "no ticket", (o.get(r[1] || "no ticket") || 0) + (md === "day" ? r[2] : r[3])); }); return o; });
+  const sumOf = o => [...o.values()].reduce((a, b) => a + b, 0);
+  const proj = dk.map(k => (S[k].projects.find(p => p[0] === project) || [0, 0, 0])[md === "day" ? 1 : 2]);
+  const other = dk.map((_, i) => proj[i] - sumOf(rowsBy[i]));   // a negative remainder is rounding: left out
+  const cols = [];                                   // {label, attr, ds: indexes into dk}
+  if (view === "days") dk.forEach((k, i) => { if (proj[i] > 0.01 || sumOf(rowsBy[i]) > 0.01)
+    cols.push({ label: `${WD[(new Date(k + "T12:00").getDay() + 6) % 7].slice(0, 3)} ${k.slice(8)}.`, attr: `data-day="${k}"`, ds: [i] }); });
+  else dk.forEach((k, i) => {
+    const d = new Date(k + "T12:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));
+    const mon = iso(d), c = cols.find(x => x.mon === mon);
+    if (c) c.ds.push(i); else cols.push({ mon, label: `Week ${week(d)}`, attr: `data-mon="${mon}"`, ds: [i] });
+  });
+  const tks = [...new Set(rowsBy.flatMap(o => [...o.keys()]))];
+  const list = tks.map(tk => ({ label: `<span class="tk">${esc(tkName(tk === "no ticket" ? "" : tk))}</span>`,
+    h: cols.map(c => c.ds.reduce((a, i) => a + (rowsBy[i].get(tk) || 0), 0)), t: rowsBy.reduce((a, o) => a + (o.get(tk) || 0), 0) }));
+  list.push({ label: `<span class="tk">other (not split by ticket)</span>`, last: true,
+    h: cols.map(c => c.ds.reduce((a, i) => a + (other[i] > 0.01 ? other[i] : 0), 0)), t: other.reduce((a, o) => a + (o > 0.01 ? o : 0), 0) });
+  return { cols, list, totals: cols.map(c => c.ds.reduce((a, i) => a + proj[i], 0)), all: proj.reduce((a, b) => a + b, 0) };
+}
+let pview = "weeks";
+function showProject() {
+  const pm = projectModel(only, month.getFullYear(), month.getMonth(), mode, pview);
+  const t = ticketTable("Ticket", pm.cols, pm.list, pm.totals, pm.all);
+  const head = `${only} · ${month.toLocaleString("en-GB", { month: "long", year: "numeric" })} · hours per ticket`;
+  document.getElementById("title").textContent = head;
+  const tg = (v, name) => `<button data-v="${v}" class="${pview === v ? "on" : ""}" aria-pressed="${pview === v}">${name}</button>`;
+  panel(`<h2>${esc(head)}</h2><div class="sub">${hm(t.all)} ${modeNote()} · "no ticket" = work where no ticket was found · click a column header to open it ·
+    ${tg("weeks", "Weeks")}${tg("days", "Days")}</div>
+    ${t.html}
+    ${t.all > 0.01 ? "" : `<p class="sub">No AI work recorded on this project this month.</p>`}`);
+  projOpen = true;
+  document.querySelectorAll("#panel button[data-v]").forEach(b => b.onclick = () => { pview = b.dataset.v; showProject(); });
+  document.querySelectorAll("#panel th[data-mon]").forEach(h => h.onclick = () => showWeek(h.dataset.mon));
+  document.querySelectorAll("#panel th[data-day]").forEach(h => h.onclick = () => pick(h.dataset.day));
+}
+function setOnly(p) {                               // pick/clear the project filter; the panel follows it
+  only = p; render();
+  if (only) showProject(); else { panel(""); document.getElementById("title").textContent = dayTitle(sel); }
 }
 async function runSearch(q) {
   lastQ = q.trim(); if (lastQ.length < 2) return;
@@ -253,14 +307,15 @@ async function runSearch(q) {
       · ${hm(x.hours)}${x.hits.map(h => `<div class="t"><span class="k">${esc(h.kind)}</span>${esc(h.project)} — ${esc(h.text)}</div>`).join("")}</div>`).join("")}`);
   document.querySelectorAll(".res").forEach(e => e.onclick = () => pick(e.dataset.day));
 }
+const dayTitle = k => S[k]
+  ? `${new Date(k + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })} · built ${S[k].built}`
+  : "No AI work recorded on this day";
 function pick(k) {
   panel("");
   const dk = new Date(k + "T12:00"); if (dk.getMonth() !== month.getMonth() || dk.getFullYear() !== month.getFullYear()) { month = dk; month.setDate(1); }
   sel = k; history.replaceState(null, "", "#" + k); render();
   const s = S[k], url = `days/my-day-${k}.html`;
-  document.getElementById("title").textContent = s
-    ? `${new Date(k + "T12:00").toLocaleDateString("en-GB", { weekday: "long", day: "2-digit", month: "2-digit", year: "numeric" })} · built ${s.built}`
-    : "No AI work recorded on this day";
+  document.getElementById("title").textContent = dayTitle(k);
   document.getElementById("open").href = url;
   document.getElementById("day").src = s ? url : "about:blank";
 }
