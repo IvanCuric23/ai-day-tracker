@@ -262,7 +262,7 @@ function projectModel(project, y, m, md, view) {
   const proj = dk.map(k => (S[k].projects.find(p => p[0] === project) || [0, 0, 0])[md === "day" ? 1 : 2]);
   const other = dk.map((_, i) => proj[i] - sumOf(rowsBy[i]));   // a negative remainder is rounding: left out
   const cols = [];                                   // {label, attr, ds: indexes into dk}
-  if (view === "days") dk.forEach((k, i) => { if (proj[i] > 0 || sumOf(rowsBy[i]) > 0)
+  if (view === "days") dk.forEach((k, i) => { if (proj[i] > 0.01 || sumOf(rowsBy[i]) > 0.01)
     cols.push({ label: `${WD[(new Date(k + "T12:00").getDay() + 6) % 7].slice(0, 3)} ${k.slice(8)}.`, attr: `data-day="${k}"`, ds: [i] }); });
   else dk.forEach((k, i) => {
     const d = new Date(k + "T12:00"); d.setDate(d.getDate() - ((d.getDay() + 6) % 7));

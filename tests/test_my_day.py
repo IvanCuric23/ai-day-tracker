@@ -151,8 +151,7 @@ def test_dashboard_escapes_the_version_text(fresh_clock):
     assert '<span id="verno">v<b>&' not in page
 
 
-
-# Fixture: Dec 2025 for project "Proj" (hours: day mode / all mode). The month crosses into ISO week 1 of 2026.
+# Fixture: Dec 2025 (plus 12-02 and 12-03, see below) for project "Proj" (hours: day mode / all mode). The month crosses into ISO week 1 of 2026.
 #  12-01  projects 1.0 / 1.2, rows 0.9 / 1.1 -> remainder 0.1 shown as "other"
 #  12-29  projects 1.0 / 1.0, one ticket that needs escaping, no remainder
 #  12-30  projects 0.7 / 0.7, rows 0.72 / 0.72 -> rows exceed the total (rounding): no negative remainder
@@ -163,6 +162,11 @@ _PROJECT_FIXTURE = {
                    "rows": [["Proj", '<b>"q"', 1.0, 1.0]]},
     "2025-12-30": {"day": 0.7, "all": 0.7, "built": "x", "projects": [["Proj", 0.7, 0.7]],
                    "rows": [["Proj", "constructor", 0.52, 0.52], ["Proj", "123", 0.2, 0.2]]},
+    # no Proj hours: must get no Days column
+    "2025-12-02": {"day": 1.0, "all": 1.0, "built": "x", "projects": [["Other", 1.0, 1.0]],
+                   "rows": [["Other", "X-1", 1.0, 1.0]]},
+    # 0.01 h is at the table's own threshold: counted in the totals, but no Days column
+    "2025-12-03": {"day": 0.01, "all": 0.01, "built": "x", "projects": [["Proj", 0.01, 0.01]], "rows": []},
 }
 _NODE_STUBS = """
 const el = new Proxy(function () {}, { get: () => el, set: () => true, apply: () => el });
@@ -183,6 +187,10 @@ console.log(JSON.stringify(out));
 @pytest.fixture
 def project_tables(fresh_clock, tmp_path):
     """Runs the built dashboard's project-table code under node against _PROJECT_FIXTURE; returns its output."""
+    if shutil.which("node") is None:
+        if os.environ.get("CI"):
+            pytest.fail("node is required in CI for the dashboard JS tests")
+        pytest.skip("node is needed to run the dashboard's inline JavaScript")
     assert run_my_day(fresh_clock).returncode == 0
     page = (fresh_clock / "index.html").read_text(encoding="utf-8")
     script = page[page.rindex("<script>") + len("<script>"):page.rindex("</script>")]
@@ -195,19 +203,18 @@ def project_tables(fresh_clock, tmp_path):
     return json.loads(run.stdout)
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the dashboard's inline JavaScript")
 def test_project_table_total_equals_the_legend_chip_and_shows_the_remainder_row(project_tables):
-    # chip = sum of S[day].projects: 1.0 + 1.0 + 0.7 = 2.7 (day mode), 1.2 + 1.0 + 0.7 = 2.9 (all mode)
-    assert project_tables["day-weeks"]["all"] == pytest.approx(2.7)
-    assert project_tables["day-days"]["all"] == pytest.approx(2.7)
-    assert project_tables["all-weeks"]["all"] == pytest.approx(2.9)
+    # chip = sum of S[day].projects: 1.0 + 1.0 + 0.7 + 0.01 = 2.71 (day mode), 1.2 + 1.0 + 0.7 + 0.01 = 2.91 (all mode)
+    assert project_tables["day-weeks"]["all"] == pytest.approx(2.71)
+    # Days view skips 12-03 (0.01 h, no column), so it is 0.01 h under the chip; Weeks views include it
+    assert project_tables["day-days"]["all"] == pytest.approx(2.70)
+    assert project_tables["all-weeks"]["all"] == pytest.approx(2.91)
     rows = dict((re.sub("<[^>]+>", "", label), t) for label, t in project_tables["day-weeks"]["rows"])
     assert rows["other (not split by ticket)"] == pytest.approx(0.1)        # only 12-01 has a positive remainder
     assert list(rows)[-1] == "other (not split by ticket)"                  # and it stays at the bottom
     assert [k for k in rows if "other" in k] == ["other (not split by ticket)"]   # 12-30 rounding adds no negative row
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the dashboard's inline JavaScript")
 def test_project_table_escapes_tickets_names_no_ticket_and_keeps_prototype_names(project_tables):
     html = project_tables["day-weeks"]["html"]
     assert "&lt;b&gt;&quot;q&quot;" in html and '<b>"q"' not in html
@@ -216,7 +223,6 @@ def test_project_table_escapes_tickets_names_no_ticket_and_keeps_prototype_names
     assert '<span class="tk">constructor</span>' in html                    # a ticket named like an Object property
 
 
-@pytest.mark.skipif(shutil.which("node") is None, reason="node is needed to run the dashboard's inline JavaScript")
 def test_project_table_labels_the_week_across_the_year_boundary_and_days_with_hours(project_tables):
     assert project_tables["day-weeks"]["cols"] == ["Week 49", "Week 1"]      # Mon 29 Dec 2025 belongs to ISO week 1
     assert project_tables["day-days"]["cols"] == ["Mon 01.", "Mon 29.", "Tue 30."]
