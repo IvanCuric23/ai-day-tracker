@@ -177,7 +177,7 @@ globalThis.history = { replaceState() {} };
 _NODE_PROBE = """
 ;const out = {};
 for (const [md, view] of [["day", "weeks"], ["day", "days"], ["all", "weeks"]]) {
-  const pm = projectModel("Proj", 2025, 11, md, view), t = ticketTable("Ticket", pm.cols, pm.list, pm.totals);
+  const pm = projectModel("Proj", 2025, 11, md, view), t = ticketTable("Ticket", pm.cols, pm.list, pm.totals, pm.all);
   out[md + "-" + view] = { all: t.all, cols: pm.cols.map(c => c.label), rows: t.rows.map(r => [r.label, r.t]), html: t.html };
 }
 console.log(JSON.stringify(out));
@@ -206,8 +206,7 @@ def project_tables(fresh_clock, tmp_path):
 def test_project_table_total_equals_the_legend_chip_and_shows_the_remainder_row(project_tables):
     # chip = sum of S[day].projects: 1.0 + 1.0 + 0.7 + 0.01 = 2.71 (day mode), 1.2 + 1.0 + 0.7 + 0.01 = 2.91 (all mode)
     assert project_tables["day-weeks"]["all"] == pytest.approx(2.71)
-    # Days view skips 12-03 (0.01 h, no column), so it is 0.01 h under the chip; Weeks views include it
-    assert project_tables["day-days"]["all"] == pytest.approx(2.70)
+    assert project_tables["day-days"]["all"] == pytest.approx(2.71)         # hidden 12-03 (no column) still counts
     assert project_tables["all-weeks"]["all"] == pytest.approx(2.91)
     rows = dict((re.sub("<[^>]+>", "", label), t) for label, t in project_tables["day-weeks"]["rows"])
     assert rows["other (not split by ticket)"] == pytest.approx(0.1)        # only 12-01 has a positive remainder

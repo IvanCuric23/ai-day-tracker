@@ -224,10 +224,10 @@ function panel(html) {
   document.getElementById("open").style.display = html ? "none" : "";
 }
 const tkName = tk => tk ? (/^\d+$/.test(tk) ? "#" + tk : tk) : "no ticket";
-// shared ticket table: cols = [{label, attr}], list = [{label (html), h: hours per column, last?}], totals = per-column Total row (default: sum of the rows); returns the table, its rows and grand total
-function ticketTable(first, cols, list, totals) {
-  const rows = list.map(r => ({ ...r, t: r.h.reduce((a, b) => a + b, 0) })).filter(r => r.t > 0.01).sort((a, b) => !!a.last - !!b.last || b.t - a.t);
-  const col = totals || cols.map((_, i) => rows.reduce((a, r) => a + r.h[i], 0)), all = col.reduce((a, b) => a + b, 0);
+// shared ticket table: cols = [{label, attr}], list = [{label (html), h: hours per column, last?}], totals = per-column Total row (default: sum of the rows), grand = grand total, and a list item's t = its Total (defaults: sum of the visible columns); returns the table, its rows and grand total
+function ticketTable(first, cols, list, totals, grand) {
+  const rows = list.map(r => ({ ...r, t: r.t ?? r.h.reduce((a, b) => a + b, 0) })).filter(r => r.t > 0.01).sort((a, b) => !!a.last - !!b.last || b.t - a.t);
+  const col = totals || cols.map((_, i) => rows.reduce((a, r) => a + r.h[i], 0)), all = grand ?? col.reduce((a, b) => a + b, 0);
   const cell = h => h > 0.01 ? hm(h) : "";
   return { rows, all, html: `<div class="scroll"><table><tr><th>${first}</th>${cols.map(c => `<th ${c.attr} style="cursor:pointer">${esc(c.label)}</th>`).join("")}<th>Total</th></tr>
     ${rows.map(r => `<tr><td>${r.label}</td>${r.h.map(h => `<td class="${h > 0.01 ? "" : "z"}">${cell(h)}</td>`).join("")}<td><b>${hm(r.t)}</b></td></tr>`).join("")}
@@ -271,15 +271,15 @@ function projectModel(project, y, m, md, view) {
   });
   const tks = [...new Set(rowsBy.flatMap(o => [...o.keys()]))];
   const list = tks.map(tk => ({ label: `<span class="tk">${esc(tkName(tk === "no ticket" ? "" : tk))}</span>`,
-    h: cols.map(c => c.ds.reduce((a, i) => a + (rowsBy[i].get(tk) || 0), 0)) }));
+    h: cols.map(c => c.ds.reduce((a, i) => a + (rowsBy[i].get(tk) || 0), 0)), t: rowsBy.reduce((a, o) => a + (o.get(tk) || 0), 0) }));
   list.push({ label: `<span class="tk">other (not split by ticket)</span>`, last: true,
-    h: cols.map(c => c.ds.reduce((a, i) => a + (other[i] > 0.01 ? other[i] : 0), 0)) });
-  return { cols, list, totals: cols.map(c => c.ds.reduce((a, i) => a + proj[i], 0)) };
+    h: cols.map(c => c.ds.reduce((a, i) => a + (other[i] > 0.01 ? other[i] : 0), 0)), t: other.reduce((a, o) => a + (o > 0.01 ? o : 0), 0) });
+  return { cols, list, totals: cols.map(c => c.ds.reduce((a, i) => a + proj[i], 0)), all: proj.reduce((a, b) => a + b, 0) };
 }
 let pview = "weeks";
 function showProject() {
   const pm = projectModel(only, month.getFullYear(), month.getMonth(), mode, pview);
-  const t = ticketTable("Ticket", pm.cols, pm.list, pm.totals);
+  const t = ticketTable("Ticket", pm.cols, pm.list, pm.totals, pm.all);
   const head = `${only} · ${month.toLocaleString("en-GB", { month: "long", year: "numeric" })} · hours per ticket`;
   document.getElementById("title").textContent = head;
   const tg = (v, name) => `<button data-v="${v}" class="${pview === v ? "on" : ""}" aria-pressed="${pview === v}">${name}</button>`;
