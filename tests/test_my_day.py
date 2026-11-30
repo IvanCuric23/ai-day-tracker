@@ -145,3 +145,11 @@ def test_dashboard_escapes_the_version_text(fresh_clock):
     page = (fresh_clock / "index.html").read_text(encoding="utf-8")
     assert '<span id="verno">v&lt;b&gt;&amp;</span>' in page
     assert '<span id="verno">v<b>&' not in page
+
+
+def test_dashboard_has_the_per_project_ticket_panel_with_days_and_weeks_toggle(fresh_clock):
+    assert run_my_day(fresh_clock).returncode == 0
+    page = (fresh_clock / "index.html").read_text(encoding="utf-8")
+    assert "function showProject()" in page and "hours per ticket" in page
+    assert 'data-v="weeks"' in page and 'data-v="days"' in page
+    assert "setOnly(" in page
