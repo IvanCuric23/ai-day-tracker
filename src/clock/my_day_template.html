@@ -4,14 +4,50 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITLE}}</title>
+<script id="theme-boot">
+// Colour theme: Auto (no attribute: the CSS follows the system), Light or Dark. Set before first paint.
+const THEMES = ["auto", "light", "dark"];
+const themeApply = t => { const d = document.documentElement.dataset; if (t === "light" || t === "dark") d.theme = t; else delete d.theme; };
+// Project colours: on the light theme each is darkened only as far as it needs to hold 3:1 against the light card.
+const LIGHT_CARD = "#ffffff";                                                   // the light theme's --card (a test keeps them equal)
+const rgbOf = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const lumOf = c => { const [r, g, b] = c.map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+                     return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+const ratioOn = (c, bg) => { const [hi, lo] = [lumOf(c), lumOf(bg)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+const shadeAlpha = hex => {                                                     // black to lay over the colour: 0 when it already holds 3:1
+  if (!/^#[0-9a-f]{6}$/i.test(hex)) return 0;
+  const c = rgbOf(hex), card = rgbOf(LIGHT_CARD);
+  if (ratioOn(c, card) >= 3) return 0;
+  for (let i = 1; i <= 100; i++) if (ratioOn(c.map(v => v * (1 - i / 100)), card) >= 3.05) return i / 100;   // .05 spare for 8-bit rounding
+  return 1;
+};
+let stored = null;
+try { stored = localStorage.getItem("theme"); } catch (e) {}
+const hashed = (location.hash.match(/theme=(\w+)/) || [])[1];                // the calendar passes its choice in the address: no flash
+themeApply(THEMES.includes(hashed) ? hashed : stored);
+// the calendar page (parent) sends its choice on every change and after each load of this page
+addEventListener("message", e => { if (e.source === parent && e.source !== window && e.data && THEMES.includes(e.data.theme)) themeApply(e.data.theme); });
+</script>
 <style>
   :root {
-    --bg: #f6f5f2; --card: #ffffff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e4e2dc;
-    --night: #efede7; --chip: #f1efe9; --accent: #2f6fdb;
+    color-scheme: light;
+    --bg: #e3e0d8; --card: #ffffff; --ink: #1a1a18; --muted: #55544e; --line: #6f6d67;
+    --night: #d6d3ca; --chip: #ece9e1; --accent: #1850b0; --bad: #b3243a;
+    --shade: 1;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #161615; --card: #1f1f1d; --ink: #ecebe6; --muted: #9b9a94; --line: #33322f;
-            --night: #1a1a19; --chip: #2a2a27; --accent: #7aa7ff; }
+    :root:not([data-theme="light"]) {
+      color-scheme: dark;
+      --bg: #0e0e0d; --card: #1c1c1a; --ink: #efeee9; --muted: #bcbbb5; --line: #9a9993;
+      --night: #090908; --chip: #2e2e2b; --accent: #8fb6ff; --bad: #ff8a96;
+      --shade: 0;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #0e0e0d; --card: #1c1c1a; --ink: #efeee9; --muted: #bcbbb5; --line: #9a9993;
+    --night: #090908; --chip: #2e2e2b; --accent: #8fb6ff; --bad: #ff8a96;
+    --shade: 0;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
@@ -28,8 +64,10 @@
   /* timeline */
   .tl-row { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 10px; height: 26px; }
   .tl-name { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .track { position: relative; height: 16px; border-radius: 4px; overflow: hidden;
+  .track { position: relative; height: 16px; border-radius: 4px; overflow: hidden; box-shadow: 0 0 0 1px var(--line) inset;
            background: linear-gradient(to right, var(--night) 0 var(--df), transparent var(--df) var(--dt), var(--night) var(--dt)); }
+  .track::before { content: ""; position: absolute; inset: 0;      /* hour lines, behind the blocks */
+                   background: repeating-linear-gradient(to right, var(--line) 0 1px, transparent 1px var(--step, 100%)); }
   .seg { position: absolute; top: 0; bottom: 0; border-radius: 3px; min-width: 3px; }
   .axis { display: grid; grid-template-columns: 190px 1fr; gap: 10px; margin-top: 4px; }
   .ticks { position: relative; height: 16px; font-size: 11px; color: var(--muted); }
@@ -71,7 +109,7 @@
   .worklog p { margin: 6px 0; font-size: 14px; }
   table.wl td { white-space: normal; vertical-align: top; }
   table.wl td.txt { min-width: 320px; }
-  table.wl td.q { color: #d1495b; font-weight: 700; }
+  table.wl td.q { color: var(--bad); font-weight: 700; }
   table.wl button { display: block; margin: 2px 0; white-space: nowrap; }
   ul.md { margin: 4px 0; font-size: 14px; }
   ul.md li { display: list-item; list-style: disc; margin-left: 18px; border: 0; padding: 1px 0; }
@@ -92,7 +130,12 @@
 <script>
 const D = /*DATA*/null;
 const COLORS = ["#2f6fdb", "#e07b39", "#2a9d6f", "#c2477a", "#8a63d2", "#c9a227", "#3aa6b9", "#d1495b", "#6c8e3c", "#7f7f7f"];
-const colorOf = n => (D.colors && D.colors[n]) || COLORS[[...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+// a background layer: the project colour under the theme's shade (see shadeAlpha)
+const colorOf = n => {
+  const hex = (D.colors && D.colors[n]) || COLORS[[...n].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7) % COLORS.length];
+  const black = `rgb(0 0 0 / calc(var(--shade) * ${shadeAlpha(hex)}))`;     // --shade: 1 on the light theme, 0 on the dark one
+  return `linear-gradient(${black},${black}),${hex}`;
+};
 let mode = "day";
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const hm = h => { const m = Math.round(h * 60); return (m >= 60 ? Math.floor(m / 60) + "h " : "") + (m % 60 || m < 60 ? (m % 60) + "m" : "").trim(); };
@@ -109,7 +152,8 @@ function render() {
   const total = D.union[mode] / 3600, night = (D.union.all - D.union.day) / 3600, max = Math.max(...projects.map(p => p.h), 0.01);
   const day = mode === "day", w0 = day ? D.dayFrom * 60 : 0, w1 = day ? D.dayTo * 60 : 1440;   // When-track window, minutes
   const pct = m => ((m - w0) / (w1 - w0) * 100) + "%";                                          // position relative to the window
-  const ticks = day ? [...Array.from({ length: Math.ceil((D.dayTo - D.dayFrom) / 2) }, (_, i) => D.dayFrom + i * 2), D.dayTo]
+  const tickStep = day ? 2 : 3;                                                                 // hours between the axis ticks
+  const ticks = day ? [...Array.from({ length: Math.ceil((D.dayTo - D.dayFrom) / tickStep) }, (_, i) => D.dayFrom + i * tickStep), D.dayTo]
                     : [0, 3, 6, 9, 12, 15, 18, 21, 24];
 
   let h = `<div class="head"><div><h1>${esc(D.date)}</h1>
@@ -121,7 +165,7 @@ function render() {
   h += `<section class="card"><h2>When</h2>`;
   for (const p of projects)
     h += `<div class="tl-row"><div class="tl-name" title="${esc(p.name)}">${esc(p.name)}</div>
-      <div class="track" style="--df:${day ? "0%" : pct(D.dayFrom * 60)};--dt:${day ? "100%" : pct(D.dayTo * 60)}">${p.segments
+      <div class="track" style="--step:${tickStep * 60 / (w1 - w0) * 100}%;--df:${day ? "0%" : pct(D.dayFrom * 60)};--dt:${day ? "100%" : pct(D.dayTo * 60)}">${p.segments
         .filter(([a, b]) => b > w0 && a < w1)
         .map(([a, b]) => { const ca = Math.max(a, w0), cb = Math.min(b, w1);   // clipped to the window; the title keeps the real times
           return `<div class="seg" title="${fmt(a)}–${fmt(b)}" style="left:${pct(ca)};width:${pct(w0 + cb - ca)};background:${p.color}"></div>`; }).join("")}</div></div>`;

@@ -171,7 +171,8 @@ _PROJECT_FIXTURE = {
 }
 _NODE_STUBS = """
 const el = new Proxy(function () {}, { get: () => el, set: () => true, apply: () => el });
-globalThis.document = { getElementById: () => el, querySelectorAll: () => [] };
+globalThis.document = { getElementById: () => el, querySelectorAll: () => [], documentElement: { dataset: {} } };
+globalThis.localStorage = { getItem: () => null };
 globalThis.location = { hash: "", protocol: "file:" };
 globalThis.history = { replaceState() {} };
 """
@@ -198,7 +199,8 @@ def project_tables(fresh_clock, tmp_path):
     script, n = re.subn(r"const S = .*?;\r?\n", lambda _: f"const S = {json.dumps(_PROJECT_FIXTURE)};\n", script, count=1)
     assert n == 1
     js = tmp_path / "probe.js"
-    js.write_text(_NODE_STUBS + script + _NODE_PROBE, encoding="utf-8")
+    boot = re.search(r'<script id="theme-boot">(.*?)</script>', page, re.S).group(1)       # defines themeCur, used by render()
+    js.write_text(_NODE_STUBS + boot + script + _NODE_PROBE, encoding="utf-8")
     run = subprocess.run(["node", str(js)], capture_output=True, text=True, timeout=60)
     assert run.returncode == 0, run.stderr
     return json.loads(run.stdout)
