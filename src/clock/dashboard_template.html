@@ -253,7 +253,7 @@ function showWeek(mon) {
 }
 // project view: hours per ticket of one project for a month, per ISO week or per day. No DOM here.
 // The Total row comes from S[day].projects, as the legend chip does; S[day].rows are rounded per row and
-// drop rows under 0.02 h, so what they do not cover is shown as "other (not split by ticket)".
+// drop rows under 0.02 h, so what they do not cover is shown as "other (not split by ticket)" (± under 1 min).
 function projectModel(project, y, m, md, view) {
   const dk = Object.keys(S).sort().filter(k => { const d = new Date(k + "T12:00"); return d.getMonth() === m && d.getFullYear() === y; });
   const rowsBy = dk.map(k => { const o = new Map(); (S[k].rows || []).forEach(r => {

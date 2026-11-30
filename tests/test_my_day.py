@@ -166,7 +166,8 @@ _PROJECT_FIXTURE = {
     "2025-12-02": {"day": 1.0, "all": 1.0, "built": "x", "projects": [["Other", 1.0, 1.0]],
                    "rows": [["Other", "X-1", 1.0, 1.0]]},
     # 0.01 h is at the table's own threshold: counted in the totals, but no Days column
-    "2025-12-03": {"day": 0.01, "all": 0.01, "built": "x", "projects": [["Proj", 0.01, 0.01]], "rows": []},
+    "2025-12-03": {"day": 0.01, "all": 0.01, "built": "x", "projects": [["Proj", 0.01, 0.01]],
+                   "rows": [["Proj", "ABC-1", 0.01, 0.01]]},
 }
 _NODE_STUBS = """
 const el = new Proxy(function () {}, { get: () => el, set: () => true, apply: () => el });
@@ -176,7 +177,7 @@ globalThis.history = { replaceState() {} };
 """
 _NODE_PROBE = """
 ;const out = {};
-for (const [md, view] of [["day", "weeks"], ["day", "days"], ["all", "weeks"]]) {
+for (const [md, view] of [["day", "weeks"], ["day", "days"], ["all", "weeks"], ["all", "days"]]) {
   const pm = projectModel("Proj", 2025, 11, md, view), t = ticketTable("Ticket", pm.cols, pm.list, pm.totals, pm.all);
   out[md + "-" + view] = { all: t.all, cols: pm.cols.map(c => c.label), rows: t.rows.map(r => [r.label, r.t]), html: t.html };
 }
@@ -208,6 +209,7 @@ def test_project_table_total_equals_the_legend_chip_and_shows_the_remainder_row(
     assert project_tables["day-weeks"]["all"] == pytest.approx(2.71)
     assert project_tables["day-days"]["all"] == pytest.approx(2.71)         # hidden 12-03 (no column) still counts
     assert project_tables["all-weeks"]["all"] == pytest.approx(2.91)
+    assert project_tables["all-days"]["all"] == pytest.approx(2.91)
     rows = dict((re.sub("<[^>]+>", "", label), t) for label, t in project_tables["day-weeks"]["rows"])
     assert rows["other (not split by ticket)"] == pytest.approx(0.1)        # only 12-01 has a positive remainder
     assert list(rows)[-1] == "other (not split by ticket)"                  # and it stays at the bottom
@@ -225,3 +227,11 @@ def test_project_table_escapes_tickets_names_no_ticket_and_keeps_prototype_names
 def test_project_table_labels_the_week_across_the_year_boundary_and_days_with_hours(project_tables):
     assert project_tables["day-weeks"]["cols"] == ["Week 49", "Week 1"]      # Mon 29 Dec 2025 belongs to ISO week 1
     assert project_tables["day-days"]["cols"] == ["Mon 01.", "Mon 29.", "Tue 30."]
+
+
+def test_project_table_row_total_counts_hidden_days_in_the_days_view(project_tables):
+    # ABC-1 has 0.5 h on 12-01 and 0.01 h on 12-03, a day without a Days column: its Total still includes both
+    for mode, expected in (("day", 0.51), ("all", 0.61)):
+        totals = {view: dict((re.sub("<[^>]+>", "", label), t) for label, t in project_tables[f"{mode}-{view}"]["rows"])["ABC-1"]
+                  for view in ("weeks", "days")}
+        assert totals["days"] == pytest.approx(totals["weeks"]) == pytest.approx(expected)
