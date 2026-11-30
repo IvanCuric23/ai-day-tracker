@@ -6,7 +6,6 @@ import subprocess
 from datetime import datetime
 
 import pytest
-
 from conftest import DAY, PROMPTS, run_my_day
 
 
@@ -151,7 +150,8 @@ def test_dashboard_escapes_the_version_text(fresh_clock):
     assert '<span id="verno">v<b>&' not in page
 
 
-# Fixture: Dec 2025 (plus 12-02 and 12-03, see below) for project "Proj" (hours: day mode / all mode). The month crosses into ISO week 1 of 2026.
+# Fixture: Dec 2025 (plus 12-02 and 12-03, see below) for project "Proj" (hours: day mode / all mode).
+# The month crosses into ISO week 1 of 2026.
 #  12-01  projects 1.0 / 1.2, rows 0.9 / 1.1 -> remainder 0.1 shown as "other"
 #  12-29  projects 1.0 / 1.0, one ticket that needs escaping, no remainder
 #  12-30  projects 0.7 / 0.7, rows 0.72 / 0.72 -> rows exceed the total (rounding): no negative remainder
