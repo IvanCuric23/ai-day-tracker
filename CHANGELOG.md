@@ -3,6 +3,18 @@
 All notable changes to this project are listed here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] - 2026-12-01
+
+### Added
+- Click a project in **This month per project** to open its hours per ticket for the month: one row per ticket, **Weeks** or **Days** as columns, the month total on the right. The total matches the project's figure; time not tied to a ticket shows as **other (not split by ticket)**.
+- **◐ Auto / ☀ Light / ☾ Dark** switch in the calendar; the day page follows it. Auto follows your system setting.
+
+### Changed
+- Higher-contrast colours in both themes: visible cell borders and grid, an outlined **When** timeline with hour lines, clearer today and selected days. In light mode, project colours are darkened only as far as they need to stay visible on white.
+
+### Fixed
+- Running the installer from a copy where the dashboard had been built could overwrite your month overview, so most days vanished from the calendar. The installer now copies only the program files and never your data.
+
 ## [1.2.0] - 2026-11-05
 
 ### Changed
